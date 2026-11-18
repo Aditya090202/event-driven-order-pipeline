@@ -1,4 +1,8 @@
-.PHONY: up down reset topics quickwin replay api worker notifier psql test lint
+.PHONY: up down reset topics quickwin stream stream-test replay api worker notifier psql test lint
+
+# Alpaca keys and other settings live in .env (git-ignored); see .env.example.
+-include .env
+export
 
 up:            ## start Redpanda, its console (http://localhost:8080), and Postgres
 	docker compose up -d --wait redpanda console postgres
@@ -16,7 +20,13 @@ topics:        ## create topics with 3 partitions each (so 3 workers can share t
 quickwin:      ## the 15-minute check: publish one event and read it back
 	go run ./cmd/quickwin
 
-replay:        ## stream data/ticks.csv into the ticks topic (SPEED=5 for faster)
+stream:        ## LIVE Alpaca trades -> ticks (market hours, ~9:30-16:00 ET on weekdays)
+	go run ./cmd/market-stream
+
+stream-test:   ## Alpaca's 24/7 test feed (symbol FAKEPACA): use nights and weekends
+	ALPACA_FEED=test go run ./cmd/market-stream
+
+replay:        ## offline: replay data/ticks.csv (repeatable; use for chaos and load tests)
 	go run ./cmd/tick-replayer
 
 api:

@@ -12,6 +12,17 @@ Read only what the current step needs.
 - Event-driven system in Go using Kafka:
   https://dev.to/yash_ammanavar_/building-an-event-driven-system-in-go-using-kafka-3p1h
 
+## Alpaca market data (live prices)
+- Streaming docs (connect, auth, subscribe, message types):
+  https://docs.alpaca.markets/docs/streaming-market-data
+- About the Market Data API (plans, IEX vs. SIP, limits):
+  https://docs.alpaca.markets/docs/about-market-data-api
+- Reading `internal/alpaca/alpaca.go` is worth 15 minutes. It's a compact example
+  of a WebSocket client with a handshake, a read loop, and reconnects with
+  exponential backoff, which is the same pattern your Kafka consumers use.
+- Free plan notes: IEX is only a small share of US volume, so prices are real but
+  trades are sparser than the full market. One stream connection per account.
+
 ## Redpanda (local Kafka)
 - Docker quickstart: https://docs.redpanda.com/current/get-started/quick-start/
 - `rpk` cheat sheet. Run these inside the container with `docker compose exec redpanda rpk …`:

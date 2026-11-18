@@ -3,6 +3,7 @@ module github.com/Aditya090202/event-driven-order-pipeline
 go 1.24
 
 require (
+	github.com/coder/websocket v1.8.12
 	github.com/google/uuid v1.6.0
 	github.com/twmb/franz-go v1.18.0
 )
