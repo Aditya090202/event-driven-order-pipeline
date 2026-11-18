@@ -1,0 +1,10 @@
+# Weekend 3: each service exposes /metrics; add one job per service as you build them.
+global:
+  scrape_interval: 5s
+scrape_configs:
+  - job_name: order-api
+    static_configs: [{ targets: ["host.docker.internal:2112"] }]
+  - job_name: fill-worker
+    static_configs: [{ targets: ["host.docker.internal:2113"] }]
+  - job_name: notifier
+    static_configs: [{ targets: ["host.docker.internal:2114"] }]
