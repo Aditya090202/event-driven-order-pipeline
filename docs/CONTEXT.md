@@ -101,14 +101,12 @@ random, then SQL checks that every order has exactly one outcome.
 **Verified:** `go build`, `go vet`, gofmt and `go test -race ./...` pass (the
 Alpaca tests ran 10 times, all passing). `docker compose config` is valid.
 
-**Not yet verified:**
-- The Docker stack has not been started (the sandbox it was built in had no
-  Docker daemon). **The first job is to run `make up && make topics && make quickwin`.**
-- `market-stream` has not connected to Alpaca's real servers (the sandbox
-  couldn't reach them). Next is `make stream-test` with real keys.
+**Verified by Aditya on his machine (2026-11-19):**
+- The Docker stack runs: `make up && make topics && make quickwin` works (W1-0).
+- `market-stream` connects to Alpaca with real keys and fills `ticks` (W1-0b).
 
-**Next step:** PLAN.md W1-0 and W1-0b (verify the stack and Alpaca), then W1-1
-in `cmd/order-api/main.go`.
+**Next step:** PLAN.md W1-1, `POST /orders` in `cmd/order-api/main.go` (add pgx v5
+to go.mod first), then W1-2.
 
 ## 5. Reference
 

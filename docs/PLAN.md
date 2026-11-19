@@ -5,8 +5,8 @@ next weekend until it's true.
 
 ## Weekend 1: the happy path, end to end (8–10 h)
 
-- [ ] **W1-0** `make up && make topics && make quickwin` prints `round trip OK`
-- [ ] **W1-0b** Alpaca keys in `.env`; `make stream-test` logs `trade FAKEPACA …` and `ticks` fills in Redpanda Console
+- [x] **W1-0** `make up && make topics && make quickwin` prints `round trip OK`
+- [x] **W1-0b** Alpaca keys in `.env`; `make stream-test` logs `trade FAKEPACA …` and `ticks` fills in Redpanda Console
 - [ ] **W1-1** order-api `POST /orders`: one transaction inserts into `orders` **and** `outbox`; returns 202 + order ID
   - pgx pool: `pgxpool.New(ctx, config.DatabaseURL())`, then `pool.BeginTx` … `tx.Commit`
 - [ ] **W1-2** `GET /orders/{id}` returns the order with its status
