@@ -9,39 +9,21 @@ the project exists, what was decided and why, and what state it's in.
 
 ## 1. Why this project exists
 
+Aditya is interested in distributed systems and in solving hard problems. He
+also follows trading and markets. This project brings the two together: a small
+broker-style order system where the interesting part isn't the trading, it's
+keeping every order correct while independent services fail and restart.
+
 **Who:** Aditya Mathur, early-career software engineer (B.S. CS, University at
 Buffalo, May 2025).
 - About a year as a Software Engineer at The Doctors Company: Python, FastAPI,
-  React, REST APIs, Azure DevOps CI/CD.
+  React, REST APIs.
 - Before that, a Software Engineer intern at HP: Python automation for SQL workflows.
-- Based in Boston; targeting backend and distributed-systems roles in Boston and NYC.
-  His Notion "AI engineering roadmap" (Nov 16, 2026) says to focus on backend and
-  distributed systems, with AI engineering as a second track.
 
-**The gap it closes:** his job-search automation (repo
-`Aditya090202/job-search-automation`, "job-autopilot") scored 193 matching job
-postings from Nov 10–17, 2026. The skills postings asked for that his resume
-lacks, among those he wants to pursue:
-
-| Skill | Postings | Listed as required |
-|---|---|---|
-| Kafka (incl. "Apache Kafka") | 13 | 3 |
-| RabbitMQ | 9 | 1 (inflated by one recruiter's near-identical posts) |
-| Go | 8 | 6 |
-| Distributed systems | 8 | 6 |
-| Terraform | 5 | 3 |
-| Grafana | 4 | 2 |
-
-This project covers all of these except RabbitMQ, which is a stretch goal. His
-resume summary already says he's "eager to grow into event-driven systems"; this
-project turns that into evidence.
-
-**Why it was chosen over other ideas:** it was picked over an AI-agent eval
-harness, a Temporal durable-agents project, and an LLM-inference benchmark,
-because it hits the most *required* gaps and matches his stated direction. It
-merges three ideas from his Notion "Weekly Project Ideas" database:
-- **Real-Time Market Streaming:** the finance theme, Kafka producers and consumers,
-  DLQ, Grafana, replay mode.
+**Where the idea came from:** it combines three ideas from his Notion "Weekly
+Project Ideas" database:
+- **Real-Time Market Streaming:** the trading theme, Kafka producers and
+  consumers, a dead-letter queue, Grafana, replay mode.
 - **Distributed Task Queue in Go:** worker pools and graceful shutdown.
 - **Build Your Own NATS Message Broker:** a stretch goal.
 
@@ -79,7 +61,7 @@ random, then SQL checks that every order has exactly one outcome.
 
 | Decision | Why |
 |---|---|
-| **Go** | Required in 6 of 8 postings that ask for it; good concurrency story |
+| **Go** | Built for concurrent network services (goroutines, channels), and common in distributed-systems tooling |
 | **Redpanda** instead of Apache Kafka | Speaks the Kafka API in one light container; every Kafka client works with it |
 | **franz-go** (`github.com/twmb/franz-go`) Kafka client | Pure Go, actively maintained, good consumer-group and manual-commit support |
 | **pgx v5** for Postgres | The standard Go Postgres driver. *Not yet in go.mod: add it in W1-1* |
