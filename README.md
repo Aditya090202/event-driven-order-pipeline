@@ -51,6 +51,7 @@ Then:
   `migrations/001_init.sql`.
 
 That's the stack working. **Next: Weekend 1 in [docs/PLAN.md](docs/PLAN.md).**
+For why the project exists and every decision behind it, see [docs/CONTEXT.md](docs/CONTEXT.md).
 
 ## What's built vs. what you build
 
