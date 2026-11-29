@@ -5,8 +5,8 @@ next weekend until it's true.
 
 ## Weekend 1: the happy path, end to end (8–10 h)
 
-- [ ] **W1-0** `make up && make topics && make quickwin` prints `round trip OK`
-- [ ] **W1-0b** Alpaca keys in `.env`; `make stream-test` logs `trade FAKEPACA …` and `ticks` fills in Redpanda Console
+- [x] **W1-0** `make up && make topics && make quickwin` prints `round trip OK`
+- [x] **W1-0b** Alpaca keys in `.env`; `make stream-test` logs `trade FAKEPACA …` and `ticks` fills in Redpanda Console
 - [ ] **W1-1** order-api `POST /orders`: one transaction inserts into `orders` **and** `outbox`; returns 202 + order ID
   - pgx pool: `pgxpool.New(ctx, config.DatabaseURL())`, then `pool.BeginTx` … `tx.Commit`
 - [ ] **W1-2** `GET /orders/{id}` returns the order with its status
@@ -51,8 +51,11 @@ ends with a `filled` order in Postgres and a `ledger` row.
 2. Add Go, Kafka, Terraform, and Grafana to `data/skills_inventory.yaml`, citing those bullets.
 3. Run `uv run jobpilot rescore`.
 
+
+
 ## Stretch (only after Weekend 3)
 
 - Replace Redpanda with your own NATS-protocol broker (your Notion NATS idea).
 - Multi-step orders as a Temporal saga.
 - A RabbitMQ consumer for notifications, to compare the two brokers.
+

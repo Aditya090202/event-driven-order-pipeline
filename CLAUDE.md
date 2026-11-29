@@ -16,3 +16,5 @@ state" section of `docs/CONTEXT.md` and tick the box in `docs/PLAN.md`.
   committed) or `cmd/tick-replayer` (CSV, for repeatable chaos and load tests).
 - Go 1.24. Run `make lint` and `make test` before committing. Kafka client: franz-go.
   Postgres: pgx v5.
+- Don't point out linter or style warnings (error-string casing, naming, etc.) in
+  reviews until Aditya brings them up. Bugs and compile errors still get flagged.
