@@ -6,12 +6,21 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"log"
 	"net/http"
+	"os"
+	"os/signal"
+	"syscall"
+
+	"github.com/google/uuid"
 
 	"github.com/Aditya090202/event-driven-order-pipeline/internal/config"
+	"github.com/Aditya090202/event-driven-order-pipeline/internal/events"
+	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 type Order struct {
@@ -38,7 +47,16 @@ func (o Order) Validate() error {
 }
 
 func main() {
-	mux := newMux()
+	//creating a simple connection pool in main using pgxpool
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	conn_pool, err := pgxpool.New(ctx, config.DatabaseURL())
+	if err != nil {
+		log.Fatal(err)
+		return
+	}
+	defer conn_pool.Close()
+	mux := newMux(conn_pool)
 
 	// TODO(W1-3) outbox relay goroutine: every 200ms
 	//   SELECT ... FROM outbox WHERE sent_at IS NULL ORDER BY id LIMIT 100 FOR UPDATE SKIP LOCKED
@@ -55,7 +73,7 @@ func main() {
 
 // newMux registers the HTTP routes. Tests use it to exercise the handlers
 // without starting a real server.
-func newMux() *http.ServeMux {
+func newMux(connection_pool *pgxpool.Pool) *http.ServeMux {
 	//Created the http multiplexer which handles which patterns require which handler functions
 	mux := http.NewServeMux()
 	// Our first handler function initialized on the multiplexer
@@ -95,8 +113,47 @@ func newMux() *http.ServeMux {
 		}
 
 		// Creating a single transaction that updates the orders and outbox tables so that there are no lost orders if the API crashes in the middle sending a request to the DB
+		trans, err := connection_pool.Begin(r.Context())
 
-		http.Error(w, "not built yet: see TODO(W1-1)", http.StatusNotImplemented)
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+			return
+		}
+		defer trans.Rollback(r.Context())
+		//create the SQL query to store the data in orders and outbox
+		orders_query := `
+		INSERT INTO orders (id, account_id, symbol, side, qty) VALUES ($1, $2, $3, $4, $5)
+		`
+		orderId := uuid.New()
+		_, err = trans.Exec(r.Context(), orders_query, orderId, incomingOrder.AccountID, incomingOrder.Symbol, incomingOrder.Side, incomingOrder.Quantity)
+		if err != nil {
+			var pgErr *pgconn.PgError
+			if errors.As(err, &pgErr) && pgErr.Code == "23503" {
+				http.Error(w, "unknown account_id", http.StatusBadRequest)
+				return
+			}
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+			return
+		}
+		order_outbox := events.OrderPlaced{OrderID: orderId, AccountID: incomingOrder.AccountID, Symbol: incomingOrder.Symbol, Side: incomingOrder.Side, Qty: incomingOrder.Quantity}
+		env, err := events.New(events.TypeOrderPlaced, order_outbox)
+		if err != nil {
+			http.Error(w, "could not create envelope for outbox transaction"+err.Error(), http.StatusBadRequest)
+			return
+		}
+		outbox_query := `
+		INSERT INTO outbox (event_id, topic, key, payload) VALUES ($1, $2, $3, $4)
+		`
+		_, err = trans.Exec(r.Context(), outbox_query, env.EventID, events.TopicOrdersPlaced, incomingOrder.AccountID, env.Data)
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+			return
+		}
+		err = trans.Commit(r.Context())
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+			return
+		}
 	})
 
 	// TODO(W1-2) GET /orders/{id}: return the order row (status placed/filled/rejected).
