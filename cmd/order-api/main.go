@@ -15,10 +15,12 @@ import (
 	"os/signal"
 	"syscall"
 
-	"github.com/google/uuid"
+	"time"
 
 	"github.com/Aditya090202/event-driven-order-pipeline/internal/config"
 	"github.com/Aditya090202/event-driven-order-pipeline/internal/events"
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
@@ -28,6 +30,19 @@ type Order struct {
 	Symbol    string `json:"symbol"`
 	Side      string `json:"side"`
 	Quantity  int    `json:"qty"`
+}
+
+type OrderResponse struct {
+	OrderId   uuid.UUID `json:"id"`
+	AccountID string    `json:"account_id"`
+	Symbol    string    `json:"symbol"`
+	Side      string    `json:"side"`
+	Quantity  int       `json:"qty"`
+	Status    string    `json:"status"`
+	FillPrice *float64  `json:"fill_price"`
+	Reason    *string   `json:"reason"`
+	CreatedAt time.Time `json:"created_at"`
+	UpdatedAt time.Time `json:"updated_at"`
 }
 
 func (o Order) Validate() error {
@@ -119,7 +134,7 @@ func newMux(connection_pool *pgxpool.Pool) *http.ServeMux {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 			return
 		}
-		defer trans.Rollback(r.Context())
+		defer trans.Rollback(context.Background())
 		//create the SQL query to store the data in orders and outbox
 		orders_query := `
 		INSERT INTO orders (id, account_id, symbol, side, qty) VALUES ($1, $2, $3, $4, $5)
@@ -135,6 +150,7 @@ func newMux(connection_pool *pgxpool.Pool) *http.ServeMux {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 			return
 		}
+
 		order_outbox := events.OrderPlaced{OrderID: orderId, AccountID: incomingOrder.AccountID, Symbol: incomingOrder.Symbol, Side: incomingOrder.Side, Qty: incomingOrder.Quantity}
 		env, err := events.New(events.TypeOrderPlaced, order_outbox)
 		if err != nil {
@@ -144,7 +160,12 @@ func newMux(connection_pool *pgxpool.Pool) *http.ServeMux {
 		outbox_query := `
 		INSERT INTO outbox (event_id, topic, key, payload) VALUES ($1, $2, $3, $4)
 		`
-		_, err = trans.Exec(r.Context(), outbox_query, env.EventID, events.TopicOrdersPlaced, incomingOrder.AccountID, env.Data)
+		payload, err := json.Marshal(env)
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		_, err = trans.Exec(r.Context(), outbox_query, env.EventID, events.TopicOrdersPlaced, incomingOrder.AccountID, payload)
 		if err != nil {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 			return
@@ -154,9 +175,54 @@ func newMux(connection_pool *pgxpool.Pool) *http.ServeMux {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 			return
 		}
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusAccepted)
+		_ = json.NewEncoder(w).Encode(map[string]uuid.UUID{
+			"order_id": orderId,
+		})
 	})
 
 	// TODO(W1-2) GET /orders/{id}: return the order row (status placed/filled/rejected).
+	mux.HandleFunc("GET /orders/{id}", func(w http.ResponseWriter, r *http.Request) {
+		// extract the id from the request pointer (pathValue)
+		orderId := r.PathValue("id")
+		//parse the UUID before sending a request to the DB
+		parsedId, err := uuid.Parse(orderId)
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		// query the orders table for the extracted id
+		var statusReturned OrderResponse
+		err = connection_pool.QueryRow(
+			r.Context(),
+			`SELECT id, account_id, symbol, side, qty, status, fill_price::float8, reason, created_at, updated_at FROM orders WHERE id = $1`,
+			parsedId,
+		).Scan(
+			&statusReturned.OrderId,
+			&statusReturned.AccountID,
+			&statusReturned.Symbol,
+			&statusReturned.Side,
+			&statusReturned.Quantity,
+			&statusReturned.Status,
+			&statusReturned.FillPrice,
+			&statusReturned.Reason,
+			&statusReturned.CreatedAt,
+			&statusReturned.UpdatedAt,
+		)
+		if err != nil {
+			if errors.Is(err, pgx.ErrNoRows) {
+				http.Error(w, "order not found", http.StatusNotFound)
+				return
+			}
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusOK)
+		_ = json.NewEncoder(w).Encode(statusReturned)
+
+	})
 
 	return mux
 }

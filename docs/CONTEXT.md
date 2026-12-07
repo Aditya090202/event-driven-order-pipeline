@@ -64,7 +64,7 @@ random, then SQL checks that every order has exactly one outcome.
 | **Go** | Built for concurrent network services (goroutines, channels), and common in distributed-systems tooling |
 | **Redpanda** instead of Apache Kafka | Speaks the Kafka API in one light container; every Kafka client works with it |
 | **franz-go** (`github.com/twmb/franz-go`) Kafka client | Pure Go, actively maintained, good consumer-group and manual-commit support |
-| **pgx v5** for Postgres | The standard Go Postgres driver. *Not yet in go.mod: add it in W1-1* |
+| **pgx v5** for Postgres | The standard Go Postgres driver |
 | **coder/websocket** for Alpaca | Small, context-aware WebSocket library (successor to nhooyr/websocket) |
 | **Live prices from Alpaca** (free plan, IEX feed) | Aditya's call: real prices make it look like an actual broker |
 | **Alpaca test feed** (`/v2/test`, symbol `FAKEPACA`, 24/7) | The market is closed on nights and weekends, when he builds |
@@ -93,20 +93,25 @@ random, then SQL checks that every order has exactly one outcome.
 - `cmd/quickwin`: publishes one event and reads it back (`round trip OK`).
 - `cmd/market-stream`: live trades → `ticks`.
 - `cmd/tick-replayer`: CSV → `ticks`.
-- `cmd/order-api`, `cmd/fill-worker`, `cmd/notifier`: **stubs** that start and wait,
-  with `TODO(W1-n)` and `TODO(W2-n)` comments describing each step.
+- `cmd/order-api`: `POST /orders` (W1-1) and `GET /orders/{id}` (W1-2) implemented —
+  validates input, inserts into `orders` and `outbox` in one `pgx` transaction
+  returning `202 Accepted` with `order_id`, and fetches the order row by UUID
+  returning `200`/`400`/`404` (unit + live Postgres tests passing). The outbox
+  relay (W1-3) is still TODO.
+- `cmd/fill-worker`, `cmd/notifier`: **stubs** that start and wait, with
+  `TODO(W1-n)` and `TODO(W2-n)` comments describing each step.
 - Makefile, CI (build, vet, gofmt, `go test -race`), `.env.example`, README, PLAN,
   RESOURCES.
 
 **Verified:** `go build`, `go vet`, gofmt and `go test -race ./...` pass (the
 Alpaca tests ran 10 times, all passing). `docker compose config` is valid.
 
-**Verified by Aditya on his machine (2026-11-19):**
+**Verified by Aditya on his machine:**
 - The Docker stack runs: `make up && make topics && make quickwin` works (W1-0).
 - `market-stream` connects to Alpaca with real keys and fills `ticks` (W1-0b).
+- `order-api` `POST /orders` and `GET /orders/{id}` unit and Postgres tests pass (W1-1, W1-2).
 
-**Next step:** PLAN.md W1-1, `POST /orders` in `cmd/order-api/main.go` (add pgx v5
-to go.mod first), then W1-2.
+**Next step:** PLAN.md W1-3, outbox relay goroutine in `cmd/order-api/main.go`.
 
 ## 5. Reference
 

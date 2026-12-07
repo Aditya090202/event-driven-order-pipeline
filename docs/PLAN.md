@@ -7,9 +7,9 @@ next weekend until it's true.
 
 - [x] **W1-0** `make up && make topics && make quickwin` prints `round trip OK`
 - [x] **W1-0b** Alpaca keys in `.env`; `make stream-test` logs `trade FAKEPACA …` and `ticks` fills in Redpanda Console
-- [ ] **W1-1** order-api `POST /orders`: one transaction inserts into `orders` **and** `outbox`; returns 202 + order ID
+- [x] **W1-1** order-api `POST /orders`: one transaction inserts into `orders` **and** `outbox`; returns 202 + order ID
   - pgx pool: `pgxpool.New(ctx, config.DatabaseURL())`, then `pool.BeginTx` … `tx.Commit`
-- [ ] **W1-2** `GET /orders/{id}` returns the order with its status
+- [x] **W1-2** `GET /orders/{id}` returns the order with its status
 - [ ] **W1-3** Outbox relay goroutine: `SELECT … WHERE sent_at IS NULL … FOR UPDATE SKIP LOCKED`, produce, mark sent
 - [ ] **W1-4** fill-worker keeps the latest price per symbol from `ticks`. Run `make stream`, or `make stream-test` outside market hours. Reject orders for a symbol with no price yet (`no price for symbol`). A real broker can't fill without a quote either
 - [ ] **W1-5** fill-worker consumes `orders.placed` as consumer group `fill-worker`; fills or rejects on buying power; publishes the result; **commits after the work**
@@ -42,14 +42,6 @@ ends with a `filled` order in Postgres and a `ledger` row.
 - [ ] **W3-3** `scripts/load.js` (k6), with `make replay` running: ramp to your max; record sustained orders/s and p95 in the README
 - [ ] **W3-4** `terraform/`: Docker-provider module that brings up the stack (`terraform apply`); note that it could target a small VM
 - [ ] **W3-5** README post-mortem: what broke, what you changed, what you'd do at 100× load
-
-**Done when:** the dashboard screenshot and load numbers are in the README. **Stop. Apply.**
-
-## After it's done (in job-autopilot)
-
-1. Add real bullets with your measured numbers to `data/master_resume.yaml` (as a new project).
-2. Add Go, Kafka, Terraform, and Grafana to `data/skills_inventory.yaml`, citing those bullets.
-3. Run `uv run jobpilot rescore`.
 
 
 

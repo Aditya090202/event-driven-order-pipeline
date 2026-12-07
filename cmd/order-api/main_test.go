@@ -222,6 +222,58 @@ func TestPostOrdersTransaction(t *testing.T) {
 	})
 }
 
+func TestGetOrder(t *testing.T) {
+	t.Run("invalid UUID returns 400 without touching DB", func(t *testing.T) {
+		rec := httptest.NewRecorder()
+		newMux(nil).ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/orders/not-a-uuid", nil))
+		if rec.Code != http.StatusBadRequest {
+			t.Fatalf("status = %d, want 400; body: %q", rec.Code, truncate(rec.Body.String(), 200))
+		}
+	})
+
+	pool := testPool(t)
+	mux := newMux(pool)
+
+	t.Run("unknown UUID returns 404", func(t *testing.T) {
+		rec := httptest.NewRecorder()
+		mux.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/orders/"+uuid.NewString(), nil))
+		if rec.Code != http.StatusNotFound {
+			t.Fatalf("status = %d, want 404; body: %q", rec.Code, truncate(rec.Body.String(), 200))
+		}
+	})
+
+	t.Run("created order is returned with placed status and null fill fields", func(t *testing.T) {
+		postRec := httptest.NewRecorder()
+		mux.ServeHTTP(postRec, httptest.NewRequest(http.MethodPost, "/orders", strings.NewReader(`{"account_id":"acct-1","symbol":"AAPL","side":"buy","qty":3}`)))
+		if postRec.Code != http.StatusAccepted {
+			t.Fatalf("POST /orders status = %d, want 202", postRec.Code)
+		}
+		orderID := parseOrderIDResponse(t, postRec.Body.Bytes())
+		t.Cleanup(func() {
+			ctx := context.Background()
+			_, _ = pool.Exec(ctx, `DELETE FROM outbox WHERE payload->'data'->>'order_id' = $1`, orderID.String())
+			_, _ = pool.Exec(ctx, `DELETE FROM orders WHERE id = $1`, orderID)
+		})
+
+		getRec := httptest.NewRecorder()
+		mux.ServeHTTP(getRec, httptest.NewRequest(http.MethodGet, "/orders/"+orderID.String(), nil))
+		if getRec.Code != http.StatusOK {
+			t.Fatalf("GET /orders/%s status = %d, want 200; body: %q", orderID, getRec.Code, truncate(getRec.Body.String(), 200))
+		}
+
+		var got OrderResponse
+		if err := json.Unmarshal(getRec.Body.Bytes(), &got); err != nil {
+			t.Fatalf("unmarshal GET response: %v; body=%q", err, getRec.Body.String())
+		}
+		if got.OrderId != orderID || got.AccountID != "acct-1" || got.Symbol != "AAPL" || got.Side != "buy" || got.Quantity != 3 || got.Status != "placed" {
+			t.Fatalf("GET OrderResponse = %+v", got)
+		}
+		if got.FillPrice != nil || got.Reason != nil {
+			t.Fatalf("expected nil FillPrice and Reason, got FillPrice=%v Reason=%v", got.FillPrice, got.Reason)
+		}
+	})
+}
+
 func TestHealth(t *testing.T) {
 	rec := httptest.NewRecorder()
 	newMux(nil).ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/health", nil))
