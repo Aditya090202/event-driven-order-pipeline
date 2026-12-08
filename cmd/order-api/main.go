@@ -23,6 +23,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/twmb/franz-go/pkg/kgo"
 )
 
 type Order struct {
@@ -43,6 +44,12 @@ type OrderResponse struct {
 	Reason    *string   `json:"reason"`
 	CreatedAt time.Time `json:"created_at"`
 	UpdatedAt time.Time `json:"updated_at"`
+}
+type outboxRow struct {
+	id      int64
+	topic   string
+	key     string
+	payload []byte
 }
 
 func (o Order) Validate() error {
@@ -79,11 +86,94 @@ func main() {
 	//   Question to answer in your README: what happens if the relay crashes after
 	//   producing but before marking sent? (Answer: a duplicate. Weekend 2 handles it.)
 
+	//create a new client with kgo
+	producer, err := kgo.NewClient(kgo.SeedBrokers(config.Brokers()), kgo.AllowAutoTopicCreation())
+	if err != nil {
+		log.Fatal(err)
+		return
+	}
+	defer producer.Close()
+	// TODO(W1-3) Step 4: launch 200ms ticker goroutine calling relayOnce(ctx, conn_pool, producer)
+	go func() {
+		ticker := time.NewTicker(200 * time.Millisecond)
+		defer ticker.Stop()
+
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-ticker.C:
+				if err := relayOnce(ctx, conn_pool, producer); err != nil {
+					log.Printf("outbox relay: %v", err)
+				}
+			}
+
+		}
+	}()
 	// TODO(W3) expose Prometheus metrics on :2112/metrics (promhttp.Handler()).
 
 	addr := config.Env("ORDER_API_ADDR", ":8081")
 	log.Printf("order-api listening on %s", addr)
 	log.Fatal(http.ListenAndServe(addr, mux))
+}
+
+func relayOnce(ctx context.Context, conn_pool *pgxpool.Pool, producer *kgo.Client) error {
+	outbox_query := `
+		SELECT id, topic, key, payload
+		FROM outbox
+		WHERE sent_at IS NULL
+		ORDER BY id
+		LIMIT 100
+		FOR UPDATE SKIP LOCKED
+	`
+	tx, err := conn_pool.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback(context.Background())
+
+	rows, err := tx.Query(ctx, outbox_query)
+	if err != nil {
+		return err
+	}
+
+	var batch []outboxRow
+	for rows.Next() {
+		var r outboxRow
+		if err := rows.Scan(&r.id, &r.topic, &r.key, &r.payload); err != nil {
+			rows.Close()
+			return err
+		}
+		batch = append(batch, r)
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return err
+	}
+
+	if len(batch) == 0 {
+		return nil
+	}
+
+	for _, r := range batch {
+		record := &kgo.Record{
+			Topic: r.topic,
+			Key:   []byte(r.key),
+			Value: r.payload,
+		}
+		// TODO(W1-3) Step 3.2: publish record synchronously with producer.ProduceSync(ctx, record).FirstErr()
+		if err := producer.ProduceSync(ctx, record).FirstErr(); err != nil {
+			return err
+		}
+		// TODO(W1-3) Step 3.3: mark row sent on tx: UPDATE outbox SET sent_at = now() WHERE id = $1
+		_, err := tx.Exec(ctx, `UPDATE outbox SET sent_at = now() WHERE id = $1`, r.id)
+		if err != nil {
+			return err
+		}
+	}
+
+	// TODO(W1-3) Step 3.4: return tx.Commit(ctx)
+	return tx.Commit(ctx)
 }
 
 // newMux registers the HTTP routes. Tests use it to exercise the handlers

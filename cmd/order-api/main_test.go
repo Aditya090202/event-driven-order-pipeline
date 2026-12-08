@@ -13,6 +13,7 @@ import (
 	"github.com/Aditya090202/event-driven-order-pipeline/internal/events"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/twmb/franz-go/pkg/kgo"
 )
 
 func TestOrderValidate(t *testing.T) {
@@ -274,6 +275,88 @@ func TestGetOrder(t *testing.T) {
 	})
 }
 
+func TestRelayOnce(t *testing.T) {
+	pool := testPool(t)
+	producer := testProducer(t)
+	mux := newMux(pool)
+
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+
+	// 1. Place an order via POST /orders so outbox gets an unsent row.
+	rec := httptest.NewRecorder()
+	mux.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/orders", strings.NewReader(`{"account_id":"acct-1","symbol":"AAPL","side":"buy","qty":4}`)))
+	if rec.Code != http.StatusAccepted {
+		t.Fatalf("POST /orders status = %d, want 202; body=%q", rec.Code, rec.Body.String())
+	}
+	orderID := parseOrderIDResponse(t, rec.Body.Bytes())
+	t.Cleanup(func() {
+		cleanCtx := context.Background()
+		_, _ = pool.Exec(cleanCtx, `DELETE FROM outbox WHERE payload->'data'->>'order_id' = $1`, orderID.String())
+		_, _ = pool.Exec(cleanCtx, `DELETE FROM orders WHERE id = $1`, orderID)
+	})
+
+	// 2. Run one relay pass; it should publish to Kafka and stamp sent_at.
+	if err := relayOnce(ctx, pool, producer); err != nil {
+		t.Fatalf("relayOnce: %v", err)
+	}
+
+	var eventID uuid.UUID
+	var sentAt *time.Time
+	err := pool.QueryRow(ctx,
+		`SELECT event_id, sent_at FROM outbox WHERE payload->'data'->>'order_id' = $1`,
+		orderID.String(),
+	).Scan(&eventID, &sentAt)
+	if err != nil {
+		t.Fatalf("query outbox after relayOnce: %v", err)
+	}
+	if sentAt == nil {
+		t.Fatalf("expected outbox.sent_at to be set after relayOnce, got NULL")
+	}
+
+	// 3. Consume from orders.placed and verify the published Kafka record matches.
+	consumer, err := kgo.NewClient(
+		kgo.SeedBrokers(config.Brokers()),
+		kgo.ConsumeTopics(events.TopicOrdersPlaced),
+		kgo.ConsumeResetOffset(kgo.NewOffset().AtStart()),
+	)
+	if err != nil {
+		t.Fatalf("new consumer: %v", err)
+	}
+	defer consumer.Close()
+
+	var found bool
+	for !found {
+		fetches := consumer.PollFetches(ctx)
+		if ctx.Err() != nil {
+			t.Fatalf("timed out waiting for event %s on %s", eventID, events.TopicOrdersPlaced)
+		}
+		fetches.EachRecord(func(r *kgo.Record) {
+			var env events.Envelope
+			if json.Unmarshal(r.Value, &env) != nil || env.EventID != eventID {
+				return
+			}
+			if string(r.Key) != "acct-1" {
+				t.Errorf("record key = %q, want %q", string(r.Key), "acct-1")
+			}
+			var placed events.OrderPlaced
+			if err := env.Decode(&placed); err != nil {
+				t.Errorf("decode OrderPlaced: %v", err)
+				return
+			}
+			if placed.OrderID != orderID || placed.Qty != 4 || placed.Symbol != "AAPL" {
+				t.Errorf("OrderPlaced = %+v", placed)
+			}
+			found = true
+		})
+	}
+
+	// 4. A second relay pass with nothing unsent should succeed cleanly without changing sent_at.
+	if err := relayOnce(ctx, pool, producer); err != nil {
+		t.Fatalf("second relayOnce (empty batch): %v", err)
+	}
+}
+
 func TestHealth(t *testing.T) {
 	rec := httptest.NewRecorder()
 	newMux(nil).ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/health", nil))
@@ -307,6 +390,25 @@ func testPool(t *testing.T) *pgxpool.Pool {
 	}
 	t.Cleanup(pool.Close)
 	return pool
+}
+
+// testProducer connects to Redpanda/Kafka for integration tests, or skips if
+// no broker is reachable (e.g. in CI).
+func testProducer(t *testing.T) *kgo.Client {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+
+	cl, err := kgo.NewClient(kgo.SeedBrokers(config.Brokers()), kgo.AllowAutoTopicCreation())
+	if err != nil {
+		t.Skipf("skipping Kafka integration test: kgo.NewClient: %v", err)
+	}
+	if err := cl.Ping(ctx); err != nil {
+		cl.Close()
+		t.Skipf("skipping Kafka integration test (run `make up` to enable): %v", err)
+	}
+	t.Cleanup(cl.Close)
+	return cl
 }
 
 // parseOrderIDResponse extracts the UUID from JSON responses shaped like

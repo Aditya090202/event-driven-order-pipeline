@@ -93,11 +93,9 @@ random, then SQL checks that every order has exactly one outcome.
 - `cmd/quickwin`: publishes one event and reads it back (`round trip OK`).
 - `cmd/market-stream`: live trades → `ticks`.
 - `cmd/tick-replayer`: CSV → `ticks`.
-- `cmd/order-api`: `POST /orders` (W1-1) and `GET /orders/{id}` (W1-2) implemented —
-  validates input, inserts into `orders` and `outbox` in one `pgx` transaction
-  returning `202 Accepted` with `order_id`, and fetches the order row by UUID
-  returning `200`/`400`/`404` (unit + live Postgres tests passing). The outbox
-  relay (W1-3) is still TODO.
+- `cmd/order-api`: **complete for Weekend 1** (`POST /orders`, `GET /orders/{id}`,
+  and the 200ms outbox relay goroutine using `FOR UPDATE SKIP LOCKED` +
+  `ProduceSync` + `sent_at = now()`, verified against live Postgres and Redpanda).
 - `cmd/fill-worker`, `cmd/notifier`: **stubs** that start and wait, with
   `TODO(W1-n)` and `TODO(W2-n)` comments describing each step.
 - Makefile, CI (build, vet, gofmt, `go test -race`), `.env.example`, README, PLAN,
@@ -109,9 +107,9 @@ Alpaca tests ran 10 times, all passing). `docker compose config` is valid.
 **Verified by Aditya on his machine:**
 - The Docker stack runs: `make up && make topics && make quickwin` works (W1-0).
 - `market-stream` connects to Alpaca with real keys and fills `ticks` (W1-0b).
-- `order-api` `POST /orders` and `GET /orders/{id}` unit and Postgres tests pass (W1-1, W1-2).
+- `order-api` `POST /orders`, `GET /orders/{id}`, and outbox relay -> Redpanda `orders.placed` tests pass (W1-1, W1-2, W1-3).
 
-**Next step:** PLAN.md W1-3, outbox relay goroutine in `cmd/order-api/main.go`.
+**Next step:** PLAN.md W1-4, latest-price map from `ticks` in `cmd/fill-worker/main.go`, then W1-5.
 
 ## 5. Reference
 

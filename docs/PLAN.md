@@ -10,7 +10,7 @@ next weekend until it's true.
 - [x] **W1-1** order-api `POST /orders`: one transaction inserts into `orders` **and** `outbox`; returns 202 + order ID
   - pgx pool: `pgxpool.New(ctx, config.DatabaseURL())`, then `pool.BeginTx` … `tx.Commit`
 - [x] **W1-2** `GET /orders/{id}` returns the order with its status
-- [ ] **W1-3** Outbox relay goroutine: `SELECT … WHERE sent_at IS NULL … FOR UPDATE SKIP LOCKED`, produce, mark sent
+- [x] **W1-3** Outbox relay goroutine: `SELECT … WHERE sent_at IS NULL … FOR UPDATE SKIP LOCKED`, produce, mark sent
 - [ ] **W1-4** fill-worker keeps the latest price per symbol from `ticks`. Run `make stream`, or `make stream-test` outside market hours. Reject orders for a symbol with no price yet (`no price for symbol`). A real broker can't fill without a quote either
 - [ ] **W1-5** fill-worker consumes `orders.placed` as consumer group `fill-worker`; fills or rejects on buying power; publishes the result; **commits after the work**
 - [ ] **W1-6** notifier writes `ledger` rows from `orders.filled` / `orders.rejected`
