@@ -6,11 +6,35 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"log"
 	"os"
 	"os/signal"
+	"sync"
 	"syscall"
+
+	"github.com/Aditya090202/event-driven-order-pipeline/internal/config"
+	"github.com/Aditya090202/event-driven-order-pipeline/internal/events"
+	"github.com/twmb/franz-go/pkg/kgo"
 )
+
+type conc_Map struct {
+	mu    sync.RWMutex
+	cache map[string]float64
+}
+
+func (c *conc_Map) Set(symbol string, price float64) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.cache[symbol] = price
+}
+
+func (c *conc_Map) Get(symbol string) (float64, bool) {
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+	p, ok := c.cache[symbol]
+	return p, ok
+}
 
 func main() {
 	// Graceful shutdown (from your Distributed Task Queue idea): stop taking new
@@ -20,6 +44,29 @@ func main() {
 
 	// TODO(W1-4) latest prices: consume "ticks" (its own client, no consumer group,
 	//   start at the end) and keep map[symbol]price behind a sync.RWMutex.
+	// This is where I will create the background go routine that creates a ticker cache or a thread safe map
+	consumer, err := kgo.NewClient(
+		kgo.SeedBrokers(config.Brokers()),
+		kgo.ConsumeTopics(events.TopicTicks),
+		kgo.ConsumeResetOffset(kgo.NewOffset().AtEnd()),
+	)
+	if err != nil {
+		log.Fatal(err)
+		return
+	}
+	defer consumer.Close()
+
+	// for {
+	// 	fetches := consumer.PollFetches(ctx)
+	// 	if ctx.Err() != nil {
+	// 		log.Fatal("timed out waiting for the event to come back")
+	// 	}
+	// 	var found bool
+	// 	fetches.EachRecord(func(r *kgo.Record) {
+	// 		var env events.Envelope
+	// 		if json.Unmarshal(r.Value)
+	// 	})
+	}
 
 	// TODO(W1-5) orders: a kgo client with ConsumerGroup("fill-worker"),
 	//   ConsumeTopics(events.TopicOrdersPlaced), DisableAutoCommit().
